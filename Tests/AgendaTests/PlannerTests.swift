@@ -288,4 +288,19 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(Calendar.current.component(.weekday, from: monday), 2)
         XCTAssertTrue(Calendar.current.isDate(next, inSameDayAs: daysFromNow(6)))
     }
+
+    func testMissedRoutineDoesNotBeatLaterOrUndatedTasks() {
+        // Weekly chore missed 5 days ago comes round in 2 days; a task due tomorrow is sooner.
+        let chore = makeReminder(id: "chore", dueDate: daysFromNow(-5), recurrence: weekly)
+        let tomorrow = makeReminder(id: "tomorrow", dueDate: daysFromNow(1))
+        XCTAssertEqual(Planner.rankNextActions([chore, tomorrow], now: now).first?.id, "tomorrow")
+    }
+
+    func testMissedRoutinesSortBySoonestNextDue() {
+        // Missed yearly (next due months away) is older than a missed weekly (next due in days).
+        let yearly = makeReminder(id: "yearly", dueDate: daysFromNow(-30), recurrence: Recurrence(frequency: .yearly))
+        let weeklyChore = makeReminder(id: "weekly", dueDate: daysFromNow(-3), recurrence: weekly)
+        let missed = Planner.splitRoutines([yearly, weeklyChore], now: now).missed
+        XCTAssertEqual(missed.map(\.reminder.id), ["weekly", "yearly"])
+    }
 }

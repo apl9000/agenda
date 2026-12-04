@@ -28,7 +28,7 @@ public enum Planner {
                     return lScore > rScore
                 }
                 // Tie-break: soonest due date first, then alphabetically by title.
-                switch (lhs.dueDate, rhs.dueDate) {
+                switch (effectiveDue(lhs, now: now), effectiveDue(rhs, now: now)) {
                 case (let l?, let r?) where l != r:
                     return l < r
                 case (nil, _?):
@@ -48,10 +48,9 @@ public enum Planner {
         var score = 0
         let calendar = Calendar.current
 
-        if let due = reminder.dueDate {
+        if let due = effectiveDue(reminder, now: now) {
             if due < calendar.startOfDay(for: now) {
-                // A missed routine is not a debt: it waits for its next date.
-                score += reminder.isRoutine ? 100 : 1000   // overdue
+                score += 1000          // overdue
             } else if calendar.isDate(due, inSameDayAs: now) {
                 score += 500           // due today
             } else {
@@ -79,6 +78,15 @@ public enum Planner {
         }
 
         return score
+    }
+
+    /// The due date used for ranking. A missed routine is not a debt: it counts
+    /// from the next date it comes round, never from the occurrence it missed.
+    static func effectiveDue(_ reminder: Reminder, now: Date) -> Date? {
+        guard let due = reminder.dueDate, let recurrence = reminder.recurrence else {
+            return reminder.dueDate
+        }
+        return recurrence.nextDate(from: due, onOrAfter: now)
     }
 
     // MARK: - Daily 3-3-3 Plan
@@ -154,7 +162,8 @@ public enum Planner {
                 }
             }
         }
-        return (today, missed)
+        // Soonest next date first, so a capped list keeps the ones coming round soonest.
+        return (today, missed.sorted { $0.nextDue < $1.nextDue })
     }
 
     // MARK: - Weekly Review
