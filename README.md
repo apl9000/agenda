@@ -11,7 +11,7 @@ Build compassionate, neurodivergent-first productivity tools that honor differen
 Agenda isn't just a thin wrapper over EventKit. On top of full CRUD it adds tools that make a decision *for* you:
 
 - **`whats_next`** — ranks your open reminders by what's overdue, due today, marked as a next action, and high priority, then hands back the *single* best thing to do. Antidote to decision paralysis.
-- **`plan_my_day`** — builds a [3-3-3](#organization-you-never-type-a-tag) plan: 3 deep-work items, 3 quick tasks, 3 maintenance items, plus what's overdue and due today.
+- **`plan_my_day`** — builds a [3-3-3](#organization-you-never-type-a-tag) plan: 3 deep-work items, 3 quick tasks, 3 maintenance items, plus what's overdue, what's due today, and today's routines (repeating chores and habits). A missed routine shows its next date instead of piling up as overdue.
 - **`weekly_review`** — a GTD review that surfaces unclarified tasks, stale inbox items, waiting-on follow-ups, and overdue work so nothing slips.
 
 ## Features

@@ -23,7 +23,8 @@ final class PlannerTests: XCTestCase {
         tags: [String] = [],
         createdDate: Date? = nil,
         listName: String = "Inbox",
-        notes: String? = nil
+        notes: String? = nil,
+        recurrence: Recurrence? = nil
     ) -> Reminder {
         Reminder(
             id: id,
@@ -35,7 +36,8 @@ final class PlannerTests: XCTestCase {
             listName: listName,
             listId: "list-1",
             tags: tags.map { Tag(name: $0) },
-            createdDate: createdDate
+            createdDate: createdDate,
+            recurrence: recurrence
         )
     }
 
@@ -206,5 +208,99 @@ final class PlannerTests: XCTestCase {
         let result = ToolResult.json(.object(["a": .int(1), "b": .array([.string("x/y")])]))
         guard case .text(let text) = result.content.first else { return XCTFail("expected text") }
         XCTAssertEqual(text, #"{"a":1,"b":["x/y"]}"#)
+    }
+
+    // MARK: - Routines
+
+    private let weekly = Recurrence(frequency: .weekly)
+
+    func testMissedRoutineIsNotOverdue() {
+        let chore = makeReminder(id: "trash", dueDate: daysFromNow(-3), listName: "Automations", recurrence: weekly)
+        let task = makeReminder(id: "task", dueDate: daysFromNow(-1))
+        let plan = Planner.planDay([chore, task], now: now)
+
+        XCTAssertEqual(plan.overdue.map(\.id), ["task"])
+        XCTAssertEqual(plan.focus?.id, "task")
+        XCTAssertEqual(plan.missedRoutines.map(\.reminder.id), ["trash"])
+        // Weekly, 3 days late: comes round again in 4 days.
+        XCTAssertTrue(Calendar.current.isDate(plan.missedRoutines[0].nextDue, inSameDayAs: daysFromNow(4)))
+    }
+
+    func testRoutineDueTodayGoesToRoutinesNotDueToday() {
+        let chore = makeReminder(id: "plants", dueDate: now, recurrence: weekly)
+        let plan = Planner.planDay([chore], now: now)
+
+        XCTAssertEqual(plan.routinesToday.map(\.id), ["plants"])
+        XCTAssertTrue(plan.dueToday.isEmpty)
+        XCTAssertNil(plan.focus)
+    }
+
+    func testMissedDailyRoutineIsDueTodayAgain() {
+        let habit = makeReminder(id: "stretch", dueDate: daysFromNow(-2), recurrence: Recurrence(frequency: .daily))
+        let plan = Planner.planDay([habit], now: now)
+
+        XCTAssertEqual(plan.routinesToday.map(\.id), ["stretch"])
+        XCTAssertTrue(plan.missedRoutines.isEmpty)
+    }
+
+    func testMissedRoutineRanksBelowOverdueTask() {
+        let chore = makeReminder(id: "chore", dueDate: daysFromNow(-5), recurrence: weekly)
+        let task = makeReminder(id: "task", dueDate: daysFromNow(-1))
+        XCTAssertEqual(Planner.rankNextActions([chore, task], now: now).first?.id, "task")
+    }
+
+    func testReviewCountsRoutinesApart() {
+        let chore = makeReminder(id: "compost", dueDate: daysFromNow(-10), listName: "Chores list", recurrence: weekly)
+        let task = makeReminder(id: "task", dueDate: daysFromNow(-1))
+        let report = Planner.review([chore, task], now: now)
+
+        XCTAssertEqual(report.overdue.map(\.id), ["task"])
+        XCTAssertFalse(report.unclarified.contains { $0.id == "compost" })
+        XCTAssertEqual(report.routineCount, 1)
+        XCTAssertEqual(report.missedRoutines.map(\.reminder.id), ["compost"])
+    }
+
+    // MARK: - Recurrence
+
+    func testRecurrenceParseAndDescription() throws {
+        XCTAssertNil(try Recurrence.parse("none"))
+        XCTAssertEqual(try Recurrence.parse("weekly", every: 2)?.description, "Every 2 weeks")
+        XCTAssertEqual(try Recurrence.parse("weekdays")?.description, "Every weekday")
+        XCTAssertThrowsError(try Recurrence.parse("fortnightly"))
+    }
+
+    func testMonthlyNextDateKeepsDayOfMonth() {
+        var c = DateComponents()
+        c.year = 2026; c.month = 1; c.day = 31; c.hour = 9
+        let due = Calendar.current.date(from: c)!
+        let next = Recurrence(frequency: .monthly).nextDate(from: due, onOrAfter: now)
+        // From 2026-06-16, the next 31st-anchored occurrence is 2026-06-30 (June has 30 days).
+        let parts = Calendar.current.dateComponents([.month, .day, .hour], from: next)
+        XCTAssertEqual(parts.month, 6)
+        XCTAssertEqual(parts.day, 30)
+        XCTAssertEqual(parts.hour, 9)
+    }
+
+    func testWeekdayRoutineNextDate() {
+        // now is Tuesday 2026-06-16; a Monday-only routine due last Monday is next due on 2026-06-22.
+        let monday = daysFromNow(-1)
+        let next = Recurrence(frequency: .weekly, weekdays: [2]).nextDate(from: daysFromNow(-8), onOrAfter: now)
+        XCTAssertEqual(Calendar.current.component(.weekday, from: monday), 2)
+        XCTAssertTrue(Calendar.current.isDate(next, inSameDayAs: daysFromNow(6)))
+    }
+
+    func testMissedRoutineDoesNotBeatLaterOrUndatedTasks() {
+        // Weekly chore missed 5 days ago comes round in 2 days; a task due tomorrow is sooner.
+        let chore = makeReminder(id: "chore", dueDate: daysFromNow(-5), recurrence: weekly)
+        let tomorrow = makeReminder(id: "tomorrow", dueDate: daysFromNow(1))
+        XCTAssertEqual(Planner.rankNextActions([chore, tomorrow], now: now).first?.id, "tomorrow")
+    }
+
+    func testMissedRoutinesSortBySoonestNextDue() {
+        // Missed yearly (next due months away) is older than a missed weekly (next due in days).
+        let yearly = makeReminder(id: "yearly", dueDate: daysFromNow(-30), recurrence: Recurrence(frequency: .yearly))
+        let weeklyChore = makeReminder(id: "weekly", dueDate: daysFromNow(-3), recurrence: weekly)
+        let missed = Planner.splitRoutines([yearly, weeklyChore], now: now).missed
+        XCTAssertEqual(missed.map(\.reminder.id), ["weekly", "yearly"])
     }
 }

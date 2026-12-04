@@ -63,7 +63,10 @@ public struct PlanMyDayTool: MCPTool {
         Build a focused plan for today using the 3-3-3 framework: up to 3 deep-work items \
         (#deep-work), 3 quick tasks (#quick-task), and 3 maintenance items (#maintenance), \
         plus what's overdue, what's due today, and the single best thing to start with. \
-        Each item appears once; overdue and due-today show up to 5 items with totals in `counts`.
+        Each item appears once; overdue and due-today show up to 5 items with totals in `counts`. \
+        Routines (repeating reminders such as chores and habits) get their own `routines` section: \
+        up to 3 to do today, and missed ones with the next date they come round. A missed routine \
+        is not overdue; mention it lightly, never as a failure.
         """
 
     public let inputSchema = InputSchema(
@@ -99,7 +102,9 @@ public struct WeeklyReviewTool: MCPTool {
         stale #inbox items, #waiting-on items to follow up, overdue tasks, and #someday-maybe \
         items to reconsider — so nothing falls through the cracks. Each section shows up to \
         `limit` items with totals in `counts`. Reference and routine lists (Shopping, \
-        Automations, …) are counted in `notTaskLists` instead of listed as unclarified.
+        Automations, …) are counted in `notTaskLists` instead of listed as unclarified. \
+        Routines (repeating reminders) are never overdue or unclarified: `counts.routines` totals \
+        them and `missedRoutines` lists any that were missed, with their next date.
         """
 
     public let inputSchema = InputSchema(
