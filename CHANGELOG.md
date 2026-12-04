@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `list_reminders` applies `due_before` or `due_after` on its own; it used to ignore a single bound and return everything. A date range no longer forces incomplete reminders when `completed: true` is set.
+- Tag inference matches keywords on word boundaries. "email" no longer counts as "mail" (errands), "current" as "rent" (finance), or "homepage" as "home".
+- `list_reminders` and `list_events` return an invalid-params error for a date they can't parse instead of silently dropping the filter.
+
 - Embed `Info.plist` in the `agenda` executable (`__TEXT,__info_plist`) so EventKit can read `NSCalendarsFullAccessUsageDescription`, `NSRemindersFullAccessUsageDescription`, and the legacy calendar and reminders usage strings. `Scripts/sign-adhoc.sh` (`make sign-adhoc`) replaces the linker-signed signature, which leaves that plist unbound, with `codesign --force --sign - --identifier cloud.rives.agenda`. No Developer ID.
 - `check_permissions` no longer collapses `notDetermined`, `restricted`, `denied`, and a failed full-access request into `denied`. It reports the EventKit status, whether a request was attempted, and the request result or error domain and code separately.
 
@@ -28,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Events now carry inferred category tags (exposed via `tags`)
 
 ### Changed
+
+- Tool results are compact JSON instead of pretty-printed.
+- `whats_next`, `plan_my_day` and `weekly_review` return compact reminder summaries (id, title, list, due date, priority, tags, a 140-character notes excerpt). Use `get_reminder` for the full record.
+- `weekly_review` shows up to `limit` items per section (default 5) with totals in `counts`, does not repeat overdue items under `unclarified`, adds `unclarifiedByList`, and counts untagged items on reference or routine lists (Shopping, Automations, …) in `notTaskLists` instead of listing them.
+- `plan_my_day` lists each item once (the focus item is not repeated) and caps overdue and due-today at 5 with totals in `counts`.
 
 - Reminder/event `notes` are returned without internal #hashtags; classification
   is surfaced via the `tags` array instead

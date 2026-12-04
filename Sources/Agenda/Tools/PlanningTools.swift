@@ -11,7 +11,8 @@ public struct WhatsNextTool: MCPTool {
     public let description = """
         Recommend what to work on next. Ranks incomplete reminders by overdue/due-today \
         status, #next-action tag, and priority, deferring #waiting-on and #someday-maybe items. \
-        Returns a single recommended task plus a short ranked list of alternatives.
+        Returns a single recommended task plus a short ranked list of alternatives, \
+        as compact summaries (use get_reminder for full details).
         """
 
     public let inputSchema = InputSchema(
@@ -42,9 +43,9 @@ public struct WhatsNextTool: MCPTool {
         ]
 
         if let recommended = ranked.first {
-            result["recommended"] = recommended.toJSONValue()
+            result["recommended"] = recommended.toSummaryJSONValue()
             let alternatives = ranked.dropFirst().prefix(max(0, limit))
-            result["alternatives"] = .array(alternatives.map { $0.toJSONValue() })
+            result["alternatives"] = .array(alternatives.map { $0.toSummaryJSONValue() })
         } else {
             result["message"] = .string("Nothing open right now. Inbox zero. 🎉")
             result["alternatives"] = .array([])
@@ -61,7 +62,8 @@ public struct PlanMyDayTool: MCPTool {
     public let description = """
         Build a focused plan for today using the 3-3-3 framework: up to 3 deep-work items \
         (#deep-work), 3 quick tasks (#quick-task), and 3 maintenance items (#maintenance), \
-        plus what's overdue, what's due today, and the single best thing to start with.
+        plus what's overdue, what's due today, and the single best thing to start with. \
+        Each item appears once; overdue and due-today show up to 5 items with totals in `counts`.
         """
 
     public let inputSchema = InputSchema(
@@ -95,7 +97,9 @@ public struct WeeklyReviewTool: MCPTool {
     public let description = """
         Run a GTD-style review of open reminders. Surfaces unclarified tasks (no GTD tag), \
         stale #inbox items, #waiting-on items to follow up, overdue tasks, and #someday-maybe \
-        items to reconsider — so nothing falls through the cracks.
+        items to reconsider — so nothing falls through the cracks. Each section shows up to \
+        `limit` items with totals in `counts`. Reference and routine lists (Shopping, \
+        Automations, …) are counted in `notTaskLists` instead of listed as unclarified.
         """
 
     public let inputSchema = InputSchema(
@@ -103,7 +107,8 @@ public struct WeeklyReviewTool: MCPTool {
             "list": .string(description: "Only review reminders in this list (by name)"),
             "stale_after_days": .integer(
                 description: "How many days before an #inbox item counts as stale (default 7)"
-            )
+            ),
+            "limit": .integer(description: "Most items to show per section (default 5)")
         ],
         required: []
     )
@@ -120,8 +125,9 @@ public struct WeeklyReviewTool: MCPTool {
         filter.listName = try params.optionalString("list")
 
         let staleAfterDays = try params.optionalInt("stale_after_days") ?? 7
+        let limit = try params.optionalInt("limit") ?? Planner.defaultSectionLimit
         let reminders = try await manager.listReminders(filter: filter)
         let report = Planner.review(reminders, staleAfterDays: staleAfterDays)
-        return .json(report.toJSONValue())
+        return .json(report.toJSONValue(limit: limit))
     }
 }
