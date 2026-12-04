@@ -381,6 +381,7 @@ public actor RemindersManager {
     ///   - listName: Optional list name (uses default if not specified).
     ///   - priority: Priority level (0=none, 1=high, 5=medium, 9=low).
     ///   - tags: Optional tags to add to notes.
+    ///   - recurrence: Optional repeat rule; needs a due date.
     /// - Returns: The created reminder.
     public func createReminder(
         title: String,
@@ -388,8 +389,12 @@ public actor RemindersManager {
         dueDate: Date? = nil,
         listName: String? = nil,
         priority: Int = 0,
-        tags: [String] = []
+        tags: [String] = [],
+        recurrence: Recurrence? = nil
     ) async throws -> Reminder {
+        if recurrence != nil && dueDate == nil {
+            throw ReminderError.invalidData(Self.repeatNeedsDueDate)
+        }
         try await ensureAccess()
 
         let store = await eventStore
@@ -433,6 +438,10 @@ public actor RemindersManager {
             ekReminder.dueDateComponents = dueDateComponents
         }
 
+        if let recurrence = recurrence {
+            ekReminder.addRecurrenceRule(recurrence.toEKRecurrenceRule())
+        }
+
         // Save
         do {
             try store.save(ekReminder, commit: true)
@@ -458,6 +467,7 @@ public actor RemindersManager {
     ///   - listName: New list to move the reminder to (optional).
     ///   - addTags: Tags to add.
     ///   - removeTags: Tags to remove.
+    ///   - recurrence: New repeat rule (optional, `.some(nil)` stops repeating).
     /// - Returns: The updated reminder.
     public func updateReminder(
         id: String,
@@ -467,7 +477,8 @@ public actor RemindersManager {
         priority: Int? = nil,
         listName: String? = nil,
         addTags: [String] = [],
-        removeTags: [String] = []
+        removeTags: [String] = [],
+        recurrence: Recurrence?? = nil
     ) async throws -> Reminder {
         try await ensureAccess()
 
@@ -475,6 +486,13 @@ public actor RemindersManager {
 
         guard let ekReminder = store.calendarItem(withIdentifier: id) as? EKReminder else {
             throw ReminderError.reminderNotFound(id)
+        }
+
+        // Apple Reminders only repeats from a due date: check before changing anything.
+        let willHaveDueDate = dueDate.map { $0 != nil } ?? (ekReminder.dueDateComponents != nil)
+        let willRepeat = recurrence.map { $0 != nil } ?? ekReminder.hasRecurrenceRules
+        if willRepeat && !willHaveDueDate {
+            throw ReminderError.invalidData(Self.repeatNeedsDueDate)
         }
 
         // Move to a different list if requested.
@@ -537,6 +555,14 @@ public actor RemindersManager {
             ekReminder.priority = priority
         }
 
+        if let recurrenceOption = recurrence {
+            for rule in ekReminder.recurrenceRules ?? [] {
+                ekReminder.removeRecurrenceRule(rule)
+            }
+            if let recurrence = recurrenceOption {
+                ekReminder.addRecurrenceRule(recurrence.toEKRecurrenceRule())
+            }
+        }
         // Save
         do {
             try store.save(ekReminder, commit: true)
@@ -548,6 +574,8 @@ public actor RemindersManager {
 
         return Reminder.from(ekReminder)
     }
+
+    static let repeatNeedsDueDate = "A repeating reminder needs a due date. Set due_date too, or use repeat: none."
 
     // MARK: - Complete Reminder
 

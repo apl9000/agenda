@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Routines: repeating reminders (chores, habits). Reminders show how they repeat (`repeats`), and `create_reminder` / `update_reminder` take `repeat` (`none`, `daily`, `weekdays`, `weekly`, `monthly`, `yearly`) and `repeat_every`. A repeat needs a due date.
+- `plan_my_day` has a `routines` section: up to 3 routines to do today, and missed ones with the next date they come round. Routines stay out of overdue, due today, the focus item, and the 3-3-3 sections, and a missed routine no longer outranks real tasks in `whats_next`.
+- `weekly_review` counts routines and lists missed ones in `missedRoutines` instead of under overdue or unclarified.
 - `agenda --check-permissions` prints that diagnostic as JSON and exits, without listing events or reminders.
 - Debug logs of MCP responses redact `requestError.description`. The client JSON still includes it. The Info.plist verifier requires an exact `Identifier=` line.
 - macOS CI runs `otool -s __TEXT __info_plist` on the release binary and checks the embedded usage-description keys. The job runs on `macos-15` because hosted `macos-14` runners no longer schedule.

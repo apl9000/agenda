@@ -50,7 +50,8 @@ public enum Planner {
 
         if let due = reminder.dueDate {
             if due < calendar.startOfDay(for: now) {
-                score += 1000          // overdue
+                // A missed routine is not a debt: it waits for its next date.
+                score += reminder.isRoutine ? 100 : 1000   // overdue
             } else if calendar.isDate(due, inSameDayAs: now) {
                 score += 500           // due today
             } else {
@@ -92,7 +93,8 @@ public enum Planner {
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
 
-        let ranked = rankNextActions(reminders, now: now)
+        let ranked = rankNextActions(reminders.filter { !$0.isRoutine }, now: now)
+        let routines = splitRoutines(reminders, now: now)
 
         let overdue = ranked.filter { reminder in
             guard let due = reminder.dueDate else { return false }
@@ -114,8 +116,45 @@ public enum Planner {
             dueToday: dueToday,
             deepWork: deepWork,
             quickTasks: quickTasks,
-            maintenance: maintenance
+            maintenance: maintenance,
+            routinesToday: routines.today,
+            missedRoutines: routines.missed
         )
+    }
+
+    // MARK: - Routines
+
+    /// Splits open routines (repeating reminders) into those to do today and
+    /// those that were missed.
+    ///
+    /// A missed routine is never "overdue": it carries the next date it comes
+    /// round again. One whose next date is today is simply due today.
+    static func splitRoutines(
+        _ reminders: [Reminder],
+        now: Date
+    ) -> (today: [Reminder], missed: [MissedRoutine]) {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
+        var today: [Reminder] = []
+        var missed: [MissedRoutine] = []
+
+        let routines = reminders
+            .filter { !$0.isCompleted && $0.isRoutine && $0.dueDate != nil }
+            .sorted { ($0.dueDate ?? now) < ($1.dueDate ?? now) }
+        for routine in routines {
+            guard let due = routine.dueDate, let recurrence = routine.recurrence else { continue }
+            if calendar.isDate(due, inSameDayAs: now) {
+                today.append(routine)
+            } else if due < startOfToday {
+                let next = recurrence.nextDate(from: due, onOrAfter: now, calendar: calendar)
+                if calendar.isDate(next, inSameDayAs: now) {
+                    today.append(routine)
+                } else {
+                    missed.append(MissedRoutine(reminder: routine, nextDue: next))
+                }
+            }
+        }
+        return (today, missed)
     }
 
     // MARK: - Weekly Review
@@ -137,6 +176,8 @@ public enum Planner {
         let staleCutoff = calendar.date(byAdding: .day, value: -staleAfterDays, to: now) ?? now
 
         let open = reminders.filter { !$0.isCompleted }
+        let routines = open.filter(\.isRoutine)
+        let tasks = open.filter { !$0.isRoutine }
 
         // Items with no GTD context tag at all — they have not been clarified.
         // Items on reference or routine lists (Shopping, Automations, …) are not
@@ -144,7 +185,7 @@ public enum Planner {
         // listed one by one.
         var unclarified: [Reminder] = []
         var nonTaskLists: [String: Int] = [:]
-        for reminder in open where reminder.tags.allSatisfy({ !$0.isGTDContext }) {
+        for reminder in tasks where reminder.tags.allSatisfy({ !$0.isGTDContext }) {
             if isNonTaskList(reminder.listName) {
                 nonTaskLists[reminder.listName, default: 0] += 1
             } else {
@@ -161,7 +202,7 @@ public enum Planner {
 
         let waitingOn = open.filter { $0.tags.contains(.waitingOn) }
 
-        let overdue = open.filter { reminder in
+        let overdue = tasks.filter { reminder in
             guard let due = reminder.dueDate else { return false }
             return due < startOfToday
         }
@@ -175,7 +216,9 @@ public enum Planner {
             overdue: overdue,
             somedayMaybe: somedayMaybe,
             openCount: open.count,
-            nonTaskLists: nonTaskLists
+            nonTaskLists: nonTaskLists,
+            routineCount: routines.count,
+            missedRoutines: splitRoutines(routines, now: now).missed
         )
     }
 
@@ -232,6 +275,10 @@ public struct DayPlan: Sendable {
     public let quickTasks: [Reminder]
     /// Up to three `#maintenance` items.
     public let maintenance: [Reminder]
+    /// Routines (repeating reminders) to do today. Kept out of every other section.
+    public let routinesToday: [Reminder]
+    /// Routines that were missed, with the next date each comes round again.
+    public let missedRoutines: [MissedRoutine]
 
     public init(
         focus: Reminder?,
@@ -239,7 +286,9 @@ public struct DayPlan: Sendable {
         dueToday: [Reminder],
         deepWork: [Reminder],
         quickTasks: [Reminder],
-        maintenance: [Reminder]
+        maintenance: [Reminder],
+        routinesToday: [Reminder] = [],
+        missedRoutines: [MissedRoutine] = []
     ) {
         self.focus = focus
         self.overdue = overdue
@@ -247,7 +296,12 @@ public struct DayPlan: Sendable {
         self.deepWork = deepWork
         self.quickTasks = quickTasks
         self.maintenance = maintenance
+        self.routinesToday = routinesToday
+        self.missedRoutines = missedRoutines
     }
+
+    /// Most routines shown for today.
+    public static let routineLimit = 3
 
     /// Converts the plan to a JSONValue for MCP responses.
     ///
@@ -259,13 +313,18 @@ public struct DayPlan: Sendable {
         var dict: [String: JSONValue] = [
             "counts": .object([
                 "overdue": .int(overdue.count),
-                "dueToday": .int(dueToday.count)
+                "dueToday": .int(dueToday.count),
+                "routinesToday": .int(routinesToday.count)
             ]),
             "overdue": Planner.section(overdue, limit: limit, excluding: shown),
             "dueToday": Planner.section(dueToday, limit: limit, excluding: shown),
             "deepWork": Planner.section(deepWork, limit: 3, excluding: shown),
             "quickTasks": Planner.section(quickTasks, limit: 3, excluding: shown),
-            "maintenance": Planner.section(maintenance, limit: 3, excluding: shown)
+            "maintenance": Planner.section(maintenance, limit: 3, excluding: shown),
+            "routines": .object([
+                "today": Planner.section(routinesToday, limit: Self.routineLimit),
+                "missed": .array(missedRoutines.map { $0.toJSONValue() })
+            ])
         ]
         if let focus = focus {
             dict["focus"] = focus.toSummaryJSONValue()
@@ -292,6 +351,10 @@ public struct ReviewReport: Sendable {
     public let openCount: Int
     /// Untagged open reminders on reference or routine lists, counted by list.
     public let nonTaskLists: [String: Int]
+    /// Open routines (repeating reminders). They are never overdue or unclarified.
+    public let routineCount: Int
+    /// Routines whose last occurrence was missed.
+    public let missedRoutines: [MissedRoutine]
 
     public init(
         unclarified: [Reminder],
@@ -300,7 +363,9 @@ public struct ReviewReport: Sendable {
         overdue: [Reminder],
         somedayMaybe: [Reminder],
         openCount: Int = 0,
-        nonTaskLists: [String: Int] = [:]
+        nonTaskLists: [String: Int] = [:],
+        routineCount: Int = 0,
+        missedRoutines: [MissedRoutine] = []
     ) {
         self.unclarified = unclarified
         self.staleInbox = staleInbox
@@ -309,6 +374,8 @@ public struct ReviewReport: Sendable {
         self.somedayMaybe = somedayMaybe
         self.openCount = openCount
         self.nonTaskLists = nonTaskLists
+        self.routineCount = routineCount
+        self.missedRoutines = missedRoutines
     }
 
     /// Converts the report to a JSONValue for MCP responses.
@@ -333,7 +400,9 @@ public struct ReviewReport: Sendable {
                 "staleInbox": .int(staleInbox.count),
                 "waitingOn": .int(waitingOn.count),
                 "overdue": .int(overdue.count),
-                "somedayMaybe": .int(somedayMaybe.count)
+                "somedayMaybe": .int(somedayMaybe.count),
+                "routines": .int(routineCount),
+                "missedRoutines": .int(missedRoutines.count)
             ]),
             "overdue": Planner.section(overdue, limit: limit),
             "staleInbox": Planner.section(staleInbox, limit: limit),
@@ -341,7 +410,35 @@ public struct ReviewReport: Sendable {
             "unclarified": Planner.section(unclarified, limit: limit, excluding: overdueShown),
             "somedayMaybe": Planner.section(somedayMaybe, limit: limit),
             "unclarifiedByList": .object(byList.mapValues { .int($0) }),
-            "notTaskLists": .object(nonTaskLists.mapValues { .int($0) })
+            "notTaskLists": .object(nonTaskLists.mapValues { .int($0) }),
+            "missedRoutines": .array(missedRoutines.prefix(max(0, limit)).map { $0.toJSONValue() })
         ])
+    }
+}
+
+// MARK: - Missed Routine
+
+/// A routine whose occurrence passed without being done.
+public struct MissedRoutine: Sendable {
+    public let reminder: Reminder
+    /// The next date the routine comes round again.
+    public let nextDue: Date
+
+    public init(reminder: Reminder, nextDue: Date) {
+        self.reminder = reminder
+        self.nextDue = nextDue
+    }
+
+    /// Just enough to mention it: id, title, how it repeats, and when it is next due.
+    public func toJSONValue() -> JSONValue {
+        var dict: [String: JSONValue] = [
+            "id": .string(reminder.id),
+            "title": .string(reminder.title),
+            "nextDue": .string(DateHelpers.formatISO8601(nextDue))
+        ]
+        if let recurrence = reminder.recurrence {
+            dict["repeats"] = .string(recurrence.description)
+        }
+        return .object(dict)
     }
 }

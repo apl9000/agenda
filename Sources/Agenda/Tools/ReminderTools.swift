@@ -87,6 +87,14 @@ public struct CreateReminderTool: MCPTool {
                 format: "date-time"
             ),
             "list": .string(description: "The reminder list name (uses default list if not specified)"),
+            "repeat": .enum(
+                ["none", "daily", "weekdays", "weekly", "monthly", "yearly"],
+                description: "Make this a routine that repeats from its due date (chores, habits). "
+                    + "Needs a due date. 'none' stops repeating."
+            ),
+            "repeat_every": .integer(
+                description: "Repeat every N days/weeks/months/years (default 1, e.g. 2 with weekly = every 2 weeks)"
+            ),
             "priority": .enum(
                 ["none", "low", "medium", "high"],
                 description: "Priority level (default: none)"
@@ -134,6 +142,7 @@ public struct CreateReminderTool: MCPTool {
         }
 
         let priority = try parsePriority(from: params)
+        let recurrence = try parseRecurrence(from: params) ?? nil
 
         // The assistant classifies; Agenda fills any gaps with keyword heuristics.
         let tags = TagInference.inferReminderTags(
@@ -150,7 +159,8 @@ public struct CreateReminderTool: MCPTool {
             dueDate: dueDate,
             listName: listName,
             priority: priority,
-            tags: tags
+            tags: tags,
+            recurrence: recurrence
         )
 
         // Include validation warnings
@@ -176,6 +186,14 @@ public struct CreateReminderTool: MCPTool {
         default: return 0
         }
     }
+}
+
+/// Reads the `repeat` / `repeat_every` options: `nil` when `repeat` is absent,
+/// `.some(nil)` for "none".
+func parseRecurrence(from params: [String: JSONValue]) throws -> Recurrence?? {
+    guard let value = try params.optionalString("repeat") else { return nil }
+    let every = try params.optionalInt("repeat_every") ?? 1
+    return .some(try Recurrence.parse(value, every: every))
 }
 
 /// MCP tool for getting a single reminder.
@@ -229,6 +247,14 @@ public struct UpdateReminderTool: MCPTool {
                 description: "New priority level"
             ),
             "list": .string(description: "Move the reminder to this list (by name)"),
+            "repeat": .enum(
+                ["none", "daily", "weekdays", "weekly", "monthly", "yearly"],
+                description: "Make this a routine that repeats from its due date (chores, habits). "
+                    + "Needs a due date. 'none' stops repeating."
+            ),
+            "repeat_every": .integer(
+                description: "Repeat every N days/weeks/months/years (default 1, e.g. 2 with weekly = every 2 weeks)"
+            ),
             "gtd_status": .enum(
                 ["inbox", "next-action", "waiting-on", "someday-maybe", "project", "reference"],
                 description: "New GTD status (replaces the current one)"
@@ -309,7 +335,8 @@ public struct UpdateReminderTool: MCPTool {
             notes: notes,
             dueDate: dueDate,
             priority: priority,
-            listName: listName
+            listName: listName,
+            recurrence: try parseRecurrence(from: params)
         )
 
         return .json(reminder.toJSONValue())
