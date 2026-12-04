@@ -250,8 +250,27 @@ public enum TagInference {
         return lowered.split(whereSeparator: { $0 == " " || $0 == ":" }).first.map(String.init) ?? lowered
     }
 
-    private static func containsAny(_ haystack: String, _ needles: [String]) -> Bool {
-        needles.contains { haystack.contains($0) }
+    /// Whether the haystack contains any needle as a whole word or phrase.
+    ///
+    /// Matching is on word boundaries, so "mail" does not match "email", "rent"
+    /// does not match "current", and "home" does not match "homepage". A
+    /// trailing "s" on the haystack word is allowed, so "bill" matches "bills".
+    /// Multi-word needles ("pick up", "waiting on") match the same words in
+    /// order, ignoring punctuation such as hyphens ("follow-up").
+    static func containsAny(_ haystack: String, _ needles: [String]) -> Bool {
+        let text = " " + words(haystack).joined(separator: " ") + " "
+        return needles.contains { needle in
+            let phrase = words(needle).joined(separator: " ")
+            guard !phrase.isEmpty else { return false }
+            return text.contains(" \(phrase) ") || text.contains(" \(phrase)s ")
+        }
+    }
+
+    /// Splits text into lowercase words of letters and digits.
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !($0.isLetter || $0.isNumber) })
+            .map(String.init)
     }
 
     private static func dedup(_ tags: [Tag]) -> [Tag] {

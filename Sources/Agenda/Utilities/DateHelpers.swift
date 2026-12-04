@@ -66,6 +66,28 @@ public enum DateHelpers {
         return nil
     }
 
+    /// Parses a date parameter, throwing instead of silently ignoring it.
+    ///
+    /// Filters used to drop a date they couldn't read, so "due before fridy"
+    /// quietly returned everything. Callers should surface the failure so the
+    /// assistant can retry with a clearer date.
+    ///
+    /// - Parameters:
+    ///   - string: The date string to parse.
+    ///   - parameter: The parameter name, for the error message.
+    /// - Returns: The parsed date.
+    /// - Throws: `ParameterError.invalidValue` if the string can't be parsed.
+    public static func requireParse(_ string: String, parameter: String) throws -> Date {
+        guard let date = parse(string) else {
+            throw ParameterError.invalidValue(
+                parameter,
+                reason: "could not parse date '\(string)'. Use ISO 8601 (2026-01-15 or "
+                    + "2026-01-15T09:00:00Z) or natural language like 'tomorrow' or 'next friday'."
+            )
+        }
+        return date
+    }
+
     /// Parses natural language date expressions.
     ///
     /// - Parameter string: The natural language date string.
