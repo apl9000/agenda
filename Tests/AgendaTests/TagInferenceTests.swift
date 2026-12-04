@@ -192,5 +192,7 @@ final class TagInferenceTests: XCTestCase {
         XCTAssertFalse(TagInference.containsAny("restore backup", ["store"]))
         XCTAssertFalse(TagInference.containsAny("send payment", ["pay"]))
         XCTAssertFalse(TagInference.containsAny("anything", [""]))
+        XCTAssertTrue(TagInference.containsAny("1:1 with Dana", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("ship v1.1 release", ["1:1"]))
     }
 }

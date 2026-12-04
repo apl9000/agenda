@@ -256,10 +256,15 @@ public enum TagInference {
     /// does not match "current", and "home" does not match "homepage". A
     /// trailing "s" on the haystack word is allowed, so "bill" matches "bills".
     /// Multi-word needles ("pick up", "waiting on") match the same words in
-    /// order, ignoring punctuation such as hyphens ("follow-up").
+    /// order, ignoring punctuation such as hyphens ("follow-up"). A needle made
+    /// only of digits and punctuation ("1:1") matches its exact text, so a
+    /// version like "1.1" doesn't count as a one-on-one.
     static func containsAny(_ haystack: String, _ needles: [String]) -> Bool {
         let text = " " + words(haystack).joined(separator: " ") + " "
         return needles.contains { needle in
+            if !needle.contains(where: \.isLetter) {
+                return !needle.isEmpty && haystack.lowercased().contains(needle)
+            }
             let phrase = words(needle).joined(separator: " ")
             guard !phrase.isEmpty else { return false }
             return text.contains(" \(phrase) ") || text.contains(" \(phrase)s ")
