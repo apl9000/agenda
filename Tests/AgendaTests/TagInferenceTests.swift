@@ -194,5 +194,8 @@ final class TagInferenceTests: XCTestCase {
         XCTAssertFalse(TagInference.containsAny("anything", [""]))
         XCTAssertTrue(TagInference.containsAny("1:1 with Dana", ["1:1"]))
         XCTAssertFalse(TagInference.containsAny("ship v1.1 release", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("Dentist 11:15", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("Call at 1:15", ["1:1"]))
+        XCTAssertTrue(TagInference.containsAny("Weekly sync (1:1)", ["1:1"]))
     }
 }

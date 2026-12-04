@@ -257,18 +257,34 @@ public enum TagInference {
     /// trailing "s" on the haystack word is allowed, so "bill" matches "bills".
     /// Multi-word needles ("pick up", "waiting on") match the same words in
     /// order, ignoring punctuation such as hyphens ("follow-up"). A needle made
-    /// only of digits and punctuation ("1:1") matches its exact text, so a
-    /// version like "1.1" doesn't count as a one-on-one.
+    /// only of digits and punctuation ("1:1") must equal a whole
+    /// whitespace-separated token (outer punctuation trimmed), so "v1.1" and
+    /// "11:15" don't count as a one-on-one but "(1:1)" does.
     static func containsAny(_ haystack: String, _ needles: [String]) -> Bool {
         let text = " " + words(haystack).joined(separator: " ") + " "
         return needles.contains { needle in
             if !needle.contains(where: \.isLetter) {
-                return !needle.isEmpty && haystack.lowercased().contains(needle)
+                return !needle.isEmpty && literalTokens(haystack).contains(needle)
             }
             let phrase = words(needle).joined(separator: " ")
             guard !phrase.isEmpty else { return false }
             return text.contains(" \(phrase) ") || text.contains(" \(phrase)s ")
         }
+    }
+
+    /// Splits text on whitespace, trimming punctuation from each token's ends.
+    private static func literalTokens(_ text: String) -> Set<String> {
+        let edge: (Character) -> Bool = { !($0.isLetter || $0.isNumber) }
+        return Set(
+            text.lowercased()
+                .split(whereSeparator: \.isWhitespace)
+                .map { token -> String in
+                    var token = Substring(token)
+                    while let first = token.first, edge(first) { token = token.dropFirst() }
+                    while let last = token.last, edge(last) { token = token.dropLast() }
+                    return String(token)
+                }
+        )
     }
 
     /// Splits text into lowercase words of letters and digits.
