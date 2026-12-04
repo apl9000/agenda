@@ -156,4 +156,46 @@ final class TagInferenceTests: XCTestCase {
         XCTAssertTrue(n.contains("personal-stuff"))
         XCTAssertFalse(n.contains("work")) // no fallback when categories provided
     }
+
+    // MARK: - Word-boundary matching
+
+    func testKeywordsMatchWholeWordsOnly() {
+        // "email" must not count as "mail" (errands), and "current" not as "rent" (finance).
+        let tags = TagInference.inferReminderTags(
+            title: "Body composition scan",
+            notes: "Reply the current result to the weekly email",
+            gtdStatus: nil,
+            effort: nil,
+            contexts: []
+        )
+        let n = names(tags)
+        XCTAssertTrue(n.contains("computer"))    // "email" is a whole word
+        XCTAssertFalse(n.contains("errands"))
+        XCTAssertFalse(n.contains("finance"))
+    }
+
+    func testHomepageIsNotHome() {
+        let tags = TagInference.inferReminderTags(
+            title: "Add client section to homepage",
+            notes: nil,
+            gtdStatus: nil,
+            effort: nil,
+            contexts: []
+        )
+        XCTAssertFalse(names(tags).contains("home"))
+    }
+
+    func testContainsAnyHandlesPluralsPhrasesAndPunctuation() {
+        XCTAssertTrue(TagInference.containsAny("pay the bills", ["bill"]))
+        XCTAssertTrue(TagInference.containsAny("need to follow-up with sam", ["follow up"]))
+        XCTAssertTrue(TagInference.containsAny("Pick up dry cleaning", ["pick up"]))
+        XCTAssertFalse(TagInference.containsAny("restore backup", ["store"]))
+        XCTAssertFalse(TagInference.containsAny("send payment", ["pay"]))
+        XCTAssertFalse(TagInference.containsAny("anything", [""]))
+        XCTAssertTrue(TagInference.containsAny("1:1 with Dana", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("ship v1.1 release", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("Dentist 11:15", ["1:1"]))
+        XCTAssertFalse(TagInference.containsAny("Call at 1:15", ["1:1"]))
+        XCTAssertTrue(TagInference.containsAny("Weekly sync (1:1)", ["1:1"]))
+    }
 }

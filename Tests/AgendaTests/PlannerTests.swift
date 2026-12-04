@@ -21,15 +21,18 @@ final class PlannerTests: XCTestCase {
         isCompleted: Bool = false,
         priority: Int = 0,
         tags: [String] = [],
-        createdDate: Date? = nil
+        createdDate: Date? = nil,
+        listName: String = "Inbox",
+        notes: String? = nil
     ) -> Reminder {
         Reminder(
             id: id,
             title: title,
+            notes: notes,
             dueDate: dueDate,
             isCompleted: isCompleted,
             priority: priority,
-            listName: "Inbox",
+            listName: listName,
             listId: "list-1",
             tags: tags.map { Tag(name: $0) },
             createdDate: createdDate
@@ -132,5 +135,76 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(report.waitingOn.map { $0.id }, ["waiting"])
         XCTAssertEqual(report.overdue.map { $0.id }, ["overdue"])
         XCTAssertEqual(report.somedayMaybe.map { $0.id }, ["someday"])
+    }
+
+    // MARK: - Compact output
+
+    private func object(_ value: JSONValue) -> [String: JSONValue] {
+        value.objectValue ?? [:]
+    }
+
+    private func ids(_ value: JSONValue?) -> [String] {
+        (value?.arrayValue ?? []).compactMap { $0.objectValue?["id"]?.stringValue }
+    }
+
+    func testReviewCountsReferenceListsInsteadOfListingThem() {
+        let reminders = [
+            makeReminder(id: "jeans", listName: "Shopping"),
+            makeReminder(id: "trash", listName: "Automations"),
+            makeReminder(id: "call", listName: "Life")
+        ]
+        let report = Planner.review(reminders, now: now)
+        XCTAssertEqual(report.unclarified.map { $0.id }, ["call"])
+        XCTAssertEqual(report.nonTaskLists, ["Shopping": 1, "Automations": 1])
+    }
+
+    func testIsNonTaskList() {
+        XCTAssertTrue(Planner.isNonTaskList("Shopping"))
+        XCTAssertTrue(Planner.isNonTaskList("Automations"))
+        XCTAssertTrue(Planner.isNonTaskList("Gift ideas"))
+        XCTAssertFalse(Planner.isNonTaskList("Inbox"))
+        XCTAssertFalse(Planner.isNonTaskList("Business Platform"))
+    }
+
+    func testReviewJSONCapsSectionsAndDedupesOverdue() {
+        var reminders = (1...12).map { makeReminder(id: "u\($0)") }
+        reminders.append(makeReminder(id: "late", dueDate: daysFromNow(-2)))
+        let json = object(Planner.review(reminders, now: now).toJSONValue(limit: 5))
+
+        XCTAssertEqual(ids(json["overdue"]), ["late"])
+        let unclarified = ids(json["unclarified"])
+        XCTAssertEqual(unclarified.count, 5)
+        XCTAssertFalse(unclarified.contains("late"))
+        XCTAssertEqual(object(json["counts"] ?? .null)["unclarified"]?.intValue, 13)
+        XCTAssertEqual(object(json["unclarifiedByList"] ?? .null)["Inbox"]?.intValue, 13)
+    }
+
+    func testPlanJSONDoesNotRepeatFocus() {
+        let reminders = [
+            makeReminder(id: "late-deep", dueDate: daysFromNow(-1), tags: ["deep-work"]),
+            makeReminder(id: "deep2", tags: ["deep-work"])
+        ]
+        let json = object(Planner.planDay(reminders, now: now).toJSONValue())
+        XCTAssertEqual(object(json["focus"] ?? .null)["id"]?.stringValue, "late-deep")
+        XCTAssertEqual(ids(json["overdue"]), [])
+        XCTAssertEqual(ids(json["deepWork"]), ["deep2"])
+        XCTAssertEqual(object(json["counts"] ?? .null)["overdue"]?.intValue, 1)
+    }
+
+    func testSummaryDropsNoiseAndTruncatesNotes() {
+        let longNotes = String(repeating: "a", count: 300) + " #next-action"
+        let summary = object(makeReminder(id: "x", tags: ["next-action"], notes: longNotes).toSummaryJSONValue())
+        XCTAssertNil(summary["listId"])
+        XCTAssertNil(summary["createdDate"])
+        XCTAssertNil(summary["isCompleted"])
+        XCTAssertNil(summary["priority"])
+        XCTAssertEqual(summary["notes"]?.stringValue?.count, Reminder.summaryNotesLimit + 1)
+        XCTAssertEqual(summary["tags"]?.arrayValue?.count, 1)
+    }
+
+    func testToolJSONIsCompact() {
+        let result = ToolResult.json(.object(["a": .int(1), "b": .array([.string("x/y")])]))
+        guard case .text(let text) = result.content.first else { return XCTFail("expected text") }
+        XCTAssertEqual(text, #"{"a":1,"b":["x/y"]}"#)
     }
 }

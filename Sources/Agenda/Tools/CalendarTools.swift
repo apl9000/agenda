@@ -54,15 +54,11 @@ public struct ListEventsTool: MCPTool {
         filter.limit = try params.optionalInt("limit")
 
         if let startString = try params.optionalString("start_date") {
-            if let date = DateHelpers.parse(startString) {
-                filter.startDate = date
-            }
+            filter.startDate = try DateHelpers.requireParse(startString, parameter: "start_date")
         }
 
         if let endString = try params.optionalString("end_date") {
-            if let date = DateHelpers.parse(endString) {
-                filter.endDate = date
-            }
+            filter.endDate = try DateHelpers.requireParse(endString, parameter: "end_date")
         }
 
         return filter

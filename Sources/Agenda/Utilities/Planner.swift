@@ -139,8 +139,17 @@ public enum Planner {
         let open = reminders.filter { !$0.isCompleted }
 
         // Items with no GTD context tag at all — they have not been clarified.
-        let unclarified = open.filter { reminder in
-            reminder.tags.allSatisfy { !$0.isGTDContext }
+        // Items on reference or routine lists (Shopping, Automations, …) are not
+        // tasks waiting to be clarified, so they are counted per list instead of
+        // listed one by one.
+        var unclarified: [Reminder] = []
+        var nonTaskLists: [String: Int] = [:]
+        for reminder in open where reminder.tags.allSatisfy({ !$0.isGTDContext }) {
+            if isNonTaskList(reminder.listName) {
+                nonTaskLists[reminder.listName, default: 0] += 1
+            } else {
+                unclarified.append(reminder)
+            }
         }
 
         let staleInbox = open.filter { reminder in
@@ -164,7 +173,45 @@ public enum Planner {
             staleInbox: staleInbox,
             waitingOn: waitingOn,
             overdue: overdue,
-            somedayMaybe: somedayMaybe
+            somedayMaybe: somedayMaybe,
+            openCount: open.count,
+            nonTaskLists: nonTaskLists
+        )
+    }
+
+    // MARK: - List Kinds
+
+    /// Words in a list name that mark it as a reference or routine list rather
+    /// than a list of tasks: shopping and wish lists, packing lists, media to
+    /// read or watch, ideas, and recurring chores.
+    static let nonTaskListKeywords = [
+        "shopping", "grocery", "groceries", "wishlist", "wish list", "wants", "gift",
+        "packing", "book", "movie", "reading list", "watch list", "watchlist",
+        "idea", "someday", "routine", "chore", "recurring", "automation", "habit"
+    ]
+
+    /// Whether a list holds reference items or recurring chores rather than
+    /// tasks that need clarifying (e.g. "Shopping", "Automations").
+    public static func isNonTaskList(_ listName: String) -> Bool {
+        TagInference.containsAny(listName, nonTaskListKeywords)
+    }
+
+    // MARK: - Output Helpers
+
+    /// Default number of items shown per section in planning results.
+    public static let defaultSectionLimit = 5
+
+    /// Encodes the first `limit` reminders as summaries, skipping ids in `exclude`.
+    static func section(
+        _ reminders: [Reminder],
+        limit: Int,
+        excluding exclude: Set<String> = []
+    ) -> JSONValue {
+        .array(
+            reminders
+                .filter { !exclude.contains($0.id) }
+                .prefix(max(0, limit))
+                .map { $0.toSummaryJSONValue() }
         )
     }
 }
@@ -203,16 +250,25 @@ public struct DayPlan: Sendable {
     }
 
     /// Converts the plan to a JSONValue for MCP responses.
-    public func toJSONValue() -> JSONValue {
+    ///
+    /// Each item appears once: the focus item is not repeated in the other
+    /// sections. Overdue and due-today show up to `limit` items, with their full
+    /// counts in `counts`. The 3-3-3 sections are already capped at three.
+    public func toJSONValue(limit: Int = Planner.defaultSectionLimit) -> JSONValue {
+        let shown: Set<String> = focus.map { Set([$0.id]) } ?? []
         var dict: [String: JSONValue] = [
-            "overdue": .array(overdue.map { $0.toJSONValue() }),
-            "dueToday": .array(dueToday.map { $0.toJSONValue() }),
-            "deepWork": .array(deepWork.map { $0.toJSONValue() }),
-            "quickTasks": .array(quickTasks.map { $0.toJSONValue() }),
-            "maintenance": .array(maintenance.map { $0.toJSONValue() })
+            "counts": .object([
+                "overdue": .int(overdue.count),
+                "dueToday": .int(dueToday.count)
+            ]),
+            "overdue": Planner.section(overdue, limit: limit, excluding: shown),
+            "dueToday": Planner.section(dueToday, limit: limit, excluding: shown),
+            "deepWork": Planner.section(deepWork, limit: 3, excluding: shown),
+            "quickTasks": Planner.section(quickTasks, limit: 3, excluding: shown),
+            "maintenance": Planner.section(maintenance, limit: 3, excluding: shown)
         ]
         if let focus = focus {
-            dict["focus"] = focus.toJSONValue()
+            dict["focus"] = focus.toSummaryJSONValue()
         }
         return .object(dict)
     }
@@ -232,29 +288,60 @@ public struct ReviewReport: Sendable {
     public let overdue: [Reminder]
     /// `#someday-maybe` items to reconsider.
     public let somedayMaybe: [Reminder]
+    /// Number of open reminders reviewed.
+    public let openCount: Int
+    /// Untagged open reminders on reference or routine lists, counted by list.
+    public let nonTaskLists: [String: Int]
 
     public init(
         unclarified: [Reminder],
         staleInbox: [Reminder],
         waitingOn: [Reminder],
         overdue: [Reminder],
-        somedayMaybe: [Reminder]
+        somedayMaybe: [Reminder],
+        openCount: Int = 0,
+        nonTaskLists: [String: Int] = [:]
     ) {
         self.unclarified = unclarified
         self.staleInbox = staleInbox
         self.waitingOn = waitingOn
         self.overdue = overdue
         self.somedayMaybe = somedayMaybe
+        self.openCount = openCount
+        self.nonTaskLists = nonTaskLists
     }
 
     /// Converts the report to a JSONValue for MCP responses.
-    public func toJSONValue() -> JSONValue {
-        .object([
-            "unclarified": .array(unclarified.map { $0.toJSONValue() }),
-            "staleInbox": .array(staleInbox.map { $0.toJSONValue() }),
-            "waitingOn": .array(waitingOn.map { $0.toJSONValue() }),
-            "overdue": .array(overdue.map { $0.toJSONValue() }),
-            "somedayMaybe": .array(somedayMaybe.map { $0.toJSONValue() })
+    ///
+    /// Each section shows up to `limit` items, most urgent first, and `counts`
+    /// carries the totals. An item already listed under `overdue` is not repeated
+    /// under `unclarified`. `unclarifiedByList` says where the unclarified items
+    /// live, and `notTaskLists` counts items on reference or routine lists that
+    /// were left out on purpose.
+    public func toJSONValue(limit: Int = Planner.defaultSectionLimit) -> JSONValue {
+        let overdueShown = Set(overdue.prefix(max(0, limit)).map(\.id))
+
+        var byList: [String: Int] = [:]
+        for reminder in unclarified {
+            byList[reminder.listName, default: 0] += 1
+        }
+
+        return .object([
+            "counts": .object([
+                "open": .int(openCount),
+                "unclarified": .int(unclarified.count),
+                "staleInbox": .int(staleInbox.count),
+                "waitingOn": .int(waitingOn.count),
+                "overdue": .int(overdue.count),
+                "somedayMaybe": .int(somedayMaybe.count)
+            ]),
+            "overdue": Planner.section(overdue, limit: limit),
+            "staleInbox": Planner.section(staleInbox, limit: limit),
+            "waitingOn": Planner.section(waitingOn, limit: limit),
+            "unclarified": Planner.section(unclarified, limit: limit, excluding: overdueShown),
+            "somedayMaybe": Planner.section(somedayMaybe, limit: limit),
+            "unclarifiedByList": .object(byList.mapValues { .int($0) }),
+            "notTaskLists": .object(nonTaskLists.mapValues { .int($0) })
         ])
     }
 }

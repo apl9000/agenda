@@ -265,31 +265,24 @@ public actor RemindersManager {
             calendars = [calendar]
         }
 
-        // Create predicate based on filter
+        // Pick the fetch predicate by completion status only. Due-date bounds are
+        // applied below in Swift, so `due_before` and `due_after` work on their
+        // own as well as together, and `completed: true` is honoured with them.
         let predicate: NSPredicate
-
-        if let dueBefore = filter.dueBefore, let dueAfter = filter.dueAfter {
-            // Use date range predicate
-            predicate = await eventStore.predicateForIncompleteReminders(
-                withDueDateStarting: dueAfter,
-                ending: dueBefore,
+        switch filter.isCompleted {
+        case .some(true):
+            predicate = await eventStore.predicateForCompletedReminders(
+                withCompletionDateStarting: nil,
+                ending: nil,
                 calendars: calendars
             )
-        } else if let isCompleted = filter.isCompleted {
-            if isCompleted {
-                predicate = await eventStore.predicateForCompletedReminders(
-                    withCompletionDateStarting: nil,
-                    ending: nil,
-                    calendars: calendars
-                )
-            } else {
-                predicate = await eventStore.predicateForIncompleteReminders(
-                    withDueDateStarting: nil,
-                    ending: nil,
-                    calendars: calendars
-                )
-            }
-        } else {
+        case .some(false):
+            predicate = await eventStore.predicateForIncompleteReminders(
+                withDueDateStarting: nil,
+                ending: nil,
+                calendars: calendars
+            )
+        case .none:
             predicate = await eventStore.predicateForReminders(in: calendars)
         }
 
@@ -307,18 +300,40 @@ public actor RemindersManager {
             }
         }
 
-        // Convert to domain models and apply additional filters
-        var reminders = ekReminders.map { Reminder.from($0) }
+        // Convert to domain models and apply the remaining filters.
+        let reminders = Self.applyFilter(filter, to: ekReminders.map { Reminder.from($0) })
+        return reminders
+    }
 
-        // Filter by tag if specified
+    /// Applies the in-memory parts of a filter (tag, completion, due-date bounds,
+    /// sort and limit) to already-fetched reminders.
+    ///
+    /// Pure so it can be unit-tested without EventKit. A reminder with no due
+    /// date never matches a due-date bound.
+    static func applyFilter(_ filter: ReminderFilter, to input: [Reminder]) -> [Reminder] {
+        var reminders = input
+
         if let tagFilter = filter.tag {
             let tag = Tag(name: tagFilter)
             reminders = reminders.filter { $0.tags.contains(tag) }
         }
 
-        // Apply completion filter if we used a general predicate
-        if let isCompleted = filter.isCompleted, filter.dueBefore == nil && filter.dueAfter == nil {
+        if let isCompleted = filter.isCompleted {
             reminders = reminders.filter { $0.isCompleted == isCompleted }
+        }
+
+        if let dueBefore = filter.dueBefore {
+            reminders = reminders.filter { reminder in
+                guard let due = reminder.dueDate else { return false }
+                return due < dueBefore
+            }
+        }
+
+        if let dueAfter = filter.dueAfter {
+            reminders = reminders.filter { reminder in
+                guard let due = reminder.dueDate else { return false }
+                return due >= dueAfter
+            }
         }
 
         // Sort by due date (nil dates at the end)

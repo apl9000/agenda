@@ -152,6 +152,48 @@ extension Reminder {
     public func toJSONValue() -> JSONValue {
         .object(toDictionary())
     }
+
+    /// Longest notes excerpt included in a summary.
+    static let summaryNotesLimit = 140
+
+    /// A compact form for planning results (`whats_next`, `plan_my_day`,
+    /// `weekly_review`).
+    ///
+    /// It keeps what the assistant needs to talk about and act on an item
+    /// (id, title, list, due date, priority, classification, a short notes
+    /// excerpt) and drops list ids, timestamps, `isCompleted: false` and empty
+    /// arrays. Use `get_reminder` for the full record.
+    public func toSummaryJSONValue() -> JSONValue {
+        var dict: [String: JSONValue] = [
+            "id": .string(id),
+            "title": .string(title),
+            "listName": .string(listName)
+        ]
+        if let dueDate = dueDate {
+            dict["dueDate"] = .string(DateHelpers.formatISO8601(dueDate))
+        }
+        if priorityLevel != .none {
+            dict["priority"] = .string(priorityLevel.displayName.lowercased())
+        }
+        if !tags.isEmpty {
+            dict["tags"] = .array(tags.map { .string($0.name) })
+        }
+        if let notes = notes {
+            let humanNotes = TagParser.removeTags(from: notes)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !humanNotes.isEmpty {
+                dict["notes"] = .string(
+                    humanNotes.count > Self.summaryNotesLimit
+                        ? String(humanNotes.prefix(Self.summaryNotesLimit)) + "…"
+                        : humanNotes
+                )
+            }
+        }
+        if isCompleted {
+            dict["isCompleted"] = .bool(true)
+        }
+        return .object(dict)
+    }
 }
 
 // MARK: - Validation

@@ -54,11 +54,11 @@ public struct ListRemindersTool: MCPTool {
         filter.limit = try params.optionalInt("limit")
 
         if let dueBefore = try params.optionalString("due_before") {
-            filter.dueBefore = DateHelpers.parse(dueBefore)
+            filter.dueBefore = try DateHelpers.requireParse(dueBefore, parameter: "due_before")
         }
 
         if let dueAfter = try params.optionalString("due_after") {
-            filter.dueAfter = DateHelpers.parse(dueAfter)
+            filter.dueAfter = try DateHelpers.requireParse(dueAfter, parameter: "due_after")
         }
 
         return filter

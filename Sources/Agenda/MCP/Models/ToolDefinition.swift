@@ -176,7 +176,9 @@ public struct ToolResult: Codable, Sendable {
     /// Creates a successful JSON result.
     public static func json(_ value: JSONValue) -> ToolResult {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        // Compact output: pretty-printing added ~25% whitespace tokens to every
+        // result, which the model pays for and never needs.
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         if let data = try? encoder.encode(value),
            let jsonString = String(data: data, encoding: .utf8) {
             return ToolResult(content: [.text(jsonString)])
