@@ -278,8 +278,8 @@ public enum TagInference {
         return Set(
             text.lowercased()
                 .split(whereSeparator: \.isWhitespace)
-                .map { token -> String in
-                    var token = Substring(token)
+                .map { raw -> String in
+                    var token = raw[...]
                     while let first = token.first, edge(first) { token = token.dropFirst() }
                     while let last = token.last, edge(last) { token = token.dropLast() }
                     return String(token)
